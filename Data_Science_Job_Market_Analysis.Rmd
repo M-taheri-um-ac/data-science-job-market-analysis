@@ -18,12 +18,11 @@ library(dplyr)
 library(ggplot2)
 library(car)
 library(ggpubr)
-library(gtsummary)
 ```
 
 # Executive Summary
 
-> This analysis of **5,004 cleaned data-science job records** (sourced from the "Jobs and Salaries in Data Science" dataset on Kaggle) examined how experience level, work arrangement, and job category relate to salary. Experience level, job category, and work setting were all statistically significant predictors of salary. **Machine Learning and AI roles command the highest premium** among job categories (+$48,227 relative to baseline), and — contrary to common assumption — **fully remote roles did not pay more than in-person roles**; hybrid arrangements were actually associated with the lowest average salaries. The final model explains **26.2%** of salary variance (Adjusted R²), indicating that while these factors matter, individual-level attributes not captured in this dataset (specific job title, years of experience, skill set) likely explain a substantial share of the remainder.
+> This analysis of **5,341 data-science job records** (9,355 raw records from the Kaggle "Jobs and Salaries in Data Science" dataset, after removing identical rows) examines how experience level, work setting, job category and company location relate to salary. **Machine Learning and AI** roles carry the highest premium among job categories (+$47,865 relative to BI and Visualization). Hybrid roles have the lowest raw average salary, but much of that gap reflects location: after controlling for whether the company is in the United States, in-person roles still pay more than hybrid roles, while the **remote–hybrid difference is not statistically significant** (p = 0.12). The final model explains **32.4%** of salary variance (Adjusted R²).
 
 ---
 
@@ -34,14 +33,17 @@ Data cleaning for this project was carried out in MySQL prior to import into R. 
 | Step | Result |
 |---|---|
 | Raw records | 9,355 |
-| Duplicate records removed (via `ROW_NUMBER() OVER(PARTITION BY ...)`) | 4,351 |
-| Final clean records | 5,004 |
+| Identical rows removed (all 12 columns, including `work_year`) | 4,014 |
+| Final records | 5,341 |
 | NULL values in key columns | 0 |
 | Inconsistent categorical text values | 0 |
 | Invalid (≤ 0) salary values | 0 |
 
+The dataset has no unique record ID, so identical rows could also be different people. Section 6 repeats the models on the raw data as a sensitivity check.
+
 ```{r load-data}
-df <- read.csv(choose.files())
+df <- read.csv("jobs_clean.csv")
+df$us_company <- ifelse(df$company_location == "United States", "US", "Non-US")
 str(df)
 ```
 
@@ -55,7 +57,7 @@ str(df)
 summary(df$salary_in_usd)
 ```
 
-The median (\$140,000) is below the mean (\$146,294), indicating a right-skewed distribution driven by a smaller number of very high salaries.
+The median (\$140,000) is below the mean (\$146,258), indicating a right-skewed distribution driven by a smaller number of very high salaries.
 
 ## 2.2 Salary by Experience Level
 
@@ -78,7 +80,7 @@ ggboxplot(df, x = "experience_level", y = "salary_in_usd",
 
 **Why a boxplot?** A boxplot was used because it simultaneously displays the median, interquartile range, and outliers for each group, making it well-suited for comparing both central tendency and variability across multiple categories at once.
 
-**Observation on outliers:** Several high-salary outliers in the Mid-level group (e.g., Research Scientist, $450,000) were inspected individually and found to be legitimate, high-paying roles at large companies in high-cost-of-living countries — not data errors. This indicates that `experience_level` alone does not fully capture compensation; job role and company characteristics matter independently.
+**Observation on outliers:** Several high-salary outliers in the Mid-level group (e.g., Research Scientist, $450,000) were kept, since the dataset gives no evidence that they are data errors. This suggests that `experience_level` alone does not fully capture compensation; job role and company characteristics may also matter.
 
 ---
 
@@ -97,7 +99,7 @@ qqnorm(residuals(anova_model))
 qqline(residuals(anova_model), col = "red")
 ```
 
-**Interpretation:** Although minor deviation from the reference line was observed in the tails, this is expected given the large sample size (n = 5,004). By the Central Limit Theorem, the sampling distribution of the mean approximates normality regardless of minor deviations in the raw residual distribution, so this assumption was not treated as a serious concern.
+**Interpretation:** Although minor deviation from the reference line was observed in the tails, this is expected given the large sample size (n = 5,341). By the Central Limit Theorem, the sampling distribution of the mean approximates normality regardless of minor deviations in the raw residual distribution, so this assumption was not treated as a serious concern.
 
 ## 3.2 Homogeneity of Variance Check
 
@@ -105,7 +107,7 @@ qqline(residuals(anova_model), col = "red")
 leveneTest(salary_in_usd ~ experience_level, data = df)
 ```
 
-**Interpretation:** Levene's Test was used — rather than relying on visual inspection alone — because it provides a formal, objective test of whether group variances are statistically equal, a required assumption for classical ANOVA. The result (F(3, 5000) = 16.26, p < 0.001) indicated that variances were significantly unequal across experience-level groups. Unlike normality, this violation is not resolved by large sample size alone, especially when combined with unequal group sizes (Executive: n = 217 vs. Senior: n = 3,196). This motivated the use of Welch's ANOVA and Kruskal-Wallis instead of classical ANOVA.
+**Interpretation:** Levene's Test was used — rather than relying on visual inspection alone — because it provides a formal, objective test of whether group variances are statistically equal, a required assumption for classical ANOVA. The result (F(3, 5337) = 16.32, p < 0.001) indicated that variances were significantly unequal across experience-level groups. Unlike normality, this violation is not resolved by large sample size alone, especially when combined with unequal group sizes (Executive: n = 223 vs. Senior: n = 3,444). This motivated the use of Welch's ANOVA and Kruskal-Wallis instead of classical ANOVA.
 
 ---
 
@@ -118,7 +120,7 @@ welch_result <- oneway.test(salary_in_usd ~ experience_level, data = df, var.equ
 welch_result
 ```
 
-> Because the equal-variance assumption was violated, Welch's one-way ANOVA was used instead of classical ANOVA. The result (F(3, 729.73) = 393.04, p < 0.001) showed a statistically significant difference in mean salary across experience levels.
+> Because the equal-variance assumption was violated, Welch's one-way ANOVA was used instead of classical ANOVA. The result (F(3, 749.3) = 413.10, p < 0.001) showed a statistically significant difference in mean salary across experience levels.
 
 ## 4.2 Kruskal-Wallis Test (non-parametric confirmation)
 
@@ -126,7 +128,7 @@ welch_result
 kruskal.test(salary_in_usd ~ experience_level, data = df)
 ```
 
-> As a non-parametric confirmation independent of distributional assumptions, the Kruskal-Wallis test was also performed. The result (χ²(3) = 937.87, p < 0.001) corroborated the Welch ANOVA finding, confirming that salary distributions differ significantly across experience levels.
+> As a non-parametric confirmation independent of distributional assumptions, the Kruskal-Wallis test was also performed. The result (χ²(3) = 986.10, p < 0.001) corroborated the Welch ANOVA finding, confirming that salary distributions differ significantly across experience levels.
 
 ---
 
@@ -139,9 +141,9 @@ model <- lm(salary_in_usd ~ experience_level + work_setting + company_size, data
 summary(model)
 ```
 
-> A multiple linear regression model was fitted with salary_in_usd as the outcome and experience_level, work_setting, and company_size as predictors. The model was statistically significant (F(7, 4996) = 163.8, p < 0.001), explaining 18.6% of the variance in salary (Adjusted R² = 0.1855).
+> A multiple linear regression model was fitted with salary_in_usd as the outcome and experience_level, work_setting, and company_size as predictors. The model was statistically significant (F(7, 5333) = 171.9, p < 0.001), explaining 18.3% of the variance in salary (Adjusted R² = 0.1831).
 
-**Notable finding:** Relative to Hybrid (the reference level), both In-person (+\$32,848) and Remote (+\$21,559) roles pay more — hybrid arrangements show the lowest average salary among the three.
+**Notable finding:** Relative to Hybrid (the reference level), both In-person (+\$32,515) and Remote (+\$21,825) roles pay more — hybrid arrangements show the lowest average salary among the three.
 
 ## 5.2 Model 2: Adding Job Category
 
@@ -156,36 +158,79 @@ summary(model2)
 anova(model, model2)
 ```
 
-> job_category was added to test whether job domain explains additional variance beyond experience and work arrangement. The expanded model significantly improved fit (F(9, 4987) = 58.76, p < 0.001), increasing explained variance from 18.6% to 26.2% (Adjusted R²). Machine Learning and AI roles showed the strongest positive effect on salary (+$48,227 relative to the baseline category).
+> job_category was added to test whether job domain explains additional variance beyond experience and work arrangement. The expanded model significantly improved fit (F(9, 5324) = 64.01, p < 0.001), increasing explained variance from 18.3% to 26.2% (Adjusted R²). Machine Learning and AI roles showed the strongest positive effect on salary (+$47,865 relative to the baseline category, BI and Visualization).
 
-## 5.4 Clean Regression Table
+## 5.4 Model 3: Adding Company Location
 
-```{r gtsummary-table}
-tbl_regression(model2) %>% 
-  bold_p(t = 0.05) %>%
-  add_glance_source_note(include = c(adj.r.squared, nobs))
+Most companies in the data are in the United States, but the share differs sharply by work setting, so location can confound the work-setting effect.
+
+```{r location-share}
+round(prop.table(table(df$work_setting, df$us_company), 1), 3)
+```
+
+```{r model3}
+model3 <- update(model2, . ~ . + us_company)
+summary(model3)
+anova(model2, model3)
+```
+
+> Adding US location raises Adjusted R² from 26.2% to 32.4% (F(1, 5323) = 496.66, p < 0.001). US companies pay about \$45,415 more, other factors equal. The in-person premium over hybrid falls from \$35,682 to \$13,770 (p = 0.003), and the remote premium falls from \$26,688 to \$7,124 (p = 0.12).
+
+## 5.5 Final Model Table
+
+```{r final-table}
+ci <- confint(model3)
+knitr::kable(data.frame(Estimate = round(coef(model3)),
+                        CI_low = round(ci[, 1]), CI_high = round(ci[, 2]),
+                        p_value = format.pval(summary(model3)$coefficients[, 4], digits = 2, eps = 0.001)))
 ```
 
 ---
 
-# 6. Conclusion & Key Findings
+# 6. Sensitivity Check: With and Without Duplicate Removal
 
-## 6.1 Summary Table
+```{r sensitivity}
+raw <- read.csv("jobs_raw.csv")
+raw$us_company <- ifelse(raw$company_location == "United States", "US", "Non-US")
+key <- function(d) {
+  m <- update(model3, data = d)
+  p <- coef(summary(m))
+  data.frame(n = nrow(d), adj_R2 = round(summary(m)$adj.r.squared, 3),
+             in_person = round(p["work_settingIn-person", 1]),
+             remote = round(p["work_settingRemote", 1]),
+             remote_p = signif(p["work_settingRemote", 4], 2),
+             ML_AI = round(p["job_categoryMachine Learning and AI", 1]),
+             US = round(p["us_companyUS", 1]))
+}
+knitr::kable(rbind(deduplicated = key(df), raw = key(raw)))
+```
+
+> The main conclusions (the ML and AI premium, the large US effect, and a much smaller work-setting gap) hold in both versions. The remote–hybrid difference is borderline: not significant after duplicate removal (p = 0.12) but significant in the raw data (p = 0.02), so it should not be treated as a firm finding.
+
+---
+
+# 7. Conclusion & Key Findings
+
+## 7.1 Summary Table
 
 | Analytical Question | Result |
 |---|---|
-| Does experience level affect salary? | Yes, significant (p < 0.001; confirmed by both Welch's ANOVA and Kruskal-Wallis) |
-| Which job category pays the most? | Machine Learning and AI (+$48,227 vs. baseline) |
-| Does work setting (remote/in-person) matter? | Yes, but counter to expectation — Hybrid has the *lowest* average salary |
-| How much salary variance does the final model explain? | 26.2% (Adjusted R²) |
+| Does experience level affect salary? | Yes (p < 0.001; Welch's ANOVA and Kruskal-Wallis) |
+| Which job category pays the most? | Machine Learning and AI (+$47,865 in Model 2; +$51,404 with location) |
+| Does work setting matter? | In-person pays more than hybrid; remote vs. hybrid is not conclusive once location is controlled |
+| How much salary variance does the final model explain? | 32.4% (Adjusted R²) |
 
-## 6.2 Limitations
+## 7.2 Limitations
 
-This analysis has several limitations. First, the model explains only 26% of salary variance, indicating unmeasured factors (e.g., specific job title, years of experience, individual skills) likely play a substantial role. Second, the dataset combines multiple years (2020–2024) without adjusting for inflation or market shifts over time. Third, `company_location` and `employee_residence` — known to strongly influence salary — were not included in the final model and represent a natural next step.
+- About two thirds of salary variance is still unexplained (job title, years of experience and skills are not modeled).
+- The data combines 2020–2023 without adjusting for inflation or year effects.
+- Location is reduced to US vs. non-US.
+- There is no record ID, so duplicate removal may drop real observations.
+- The results are associations, not causal effects.
 
-## 6.3 Future Work
+## 7.3 Future Work
 
-- Incorporate `company_location` / `employee_residence` to capture geographic salary effects.
+- Use finer geography (country or region) and `employee_residence`.
 - Model interaction effects between `job_category` and `experience_level`.
 - Build an interactive Shiny dashboard allowing users to filter by country, role, and experience level.
 
