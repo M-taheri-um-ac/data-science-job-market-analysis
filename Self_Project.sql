@@ -15,7 +15,10 @@ FROM  jobs_table;
 ## Creating Indicator
 Select *,
 Row_Number() Over(
-Partition By job_title, job_category, salary_currency, salary, salary_in_usd, employee_residence, experience_level, employment_type, work_setting, company_location, company_size) as row_num
+Partition By job_title, job_category,
+  salary_currency, salary, salary_in_usd,
+  employee_residence, experience_level,
+  employment_type, work_setting, company_location, company_size) as row_num
 From jobs_table;
 
 ## Creating CTE For Duplicates ( 1st Method )
@@ -23,7 +26,16 @@ With duplicate_cte AS
 (
 Select *,
 Row_Number() Over(
-Partition By job_title, job_category, salary_currency, salary, salary_in_usd, employee_residence, experience_level, employment_type, work_setting, company_location, company_size) as row_num
+Partition By job_title, job_category,
+  salary_currency,
+  salary,
+  salary_in_usd,
+  employee_residence,
+  experience_level,
+  employment_type,
+  work_setting,
+  company_location,
+  company_size) as row_num
 From jobs_table
 )
 SELECT *
@@ -82,7 +94,11 @@ From jobs_TAble2;
 Insert into jobs_Table2
 Select *,
 Row_Number() Over(
-Partition By job_title, job_category, salary_currency, salary, salary_in_usd, employee_residence, experience_level, employment_type, work_setting, company_location, company_size) as row_num
+Partition By job_title, job_category,
+  salary_currency, salary,
+  salary_in_usd, employee_residence,
+  experience_level, employment_type,
+  work_setting, company_location, company_size) as row_num
 From jobs_table;
 
 Select * 
